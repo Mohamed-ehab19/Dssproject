@@ -9,8 +9,28 @@ import dashboard
 
 st.set_page_config(page_title="Supplier Selection DSS", page_icon="🍗", layout="wide")
 
-CRIT = core.CRITERIA
-COLORS = dict(zip(CRIT, ["#2563eb", "#16a34a", "#f59e0b", "#dc2626", "#7c3aed"]))
+PALETTE = ["#2a78d6", "#1baf7a", "#eda100", "#008300", "#4a3aa7", "#e34948", "#e87ba4", "#eb6834"]
+MAX_CRITERIA = 10
+ss = st.session_state
+if "criteria" not in ss:
+    ss.criteria = [dict(id=i, name=c, unit=core.UNITS[i], benefit=core.IS_BENEFIT[i])
+                   for i, c in enumerate(core.CRITERIA)]
+    ss.next_id = len(core.CRITERIA)
+    ss.vals = {(a, j): float(v) for a, row in enumerate(core.DEFAULT_DATA) for j, v in enumerate(row)}
+
+
+def add_criterion():
+    used = {c["name"] for c in ss.criteria} | {ss.get(f"cn{c['id']}") for c in ss.criteria}
+    k = 1
+    while f"New criterion {k}" in used:
+        k += 1
+    ss.criteria.append(dict(id=ss.next_id, name=f"New criterion {k}", unit="", benefit=True))
+    ss.next_id += 1
+
+
+def delete_criterion(cid):
+    ss.criteria = [c for c in ss.criteria if c["id"] != cid]
+
 SCALE = [9, 8, 7, 6, 5, 4, 3, 2, 1, 1/2, 1/3, 1/4, 1/5, 1/6, 1/7, 1/8, 1/9]
 
 
@@ -52,37 +72,65 @@ with tab_a:
 
 # ---------------- B ----------------
 with tab_b:
-    st.subheader("1) Performance data")
-    st.dataframe(pd.DataFrame({"Criterion": CRIT, "Unit": core.UNITS,
-                               "Type": ["Benefit ↑" if b else "Cost ↓" for b in core.IS_BENEFIT]}),
-                 hide_index=True, width="stretch")
-    # The editor gets a fresh table only when names change, so typed values survive renaming.
-    ss = st.session_state
-    if ss.get("data_names") != names:
-        old = ss.get("current", core.DEFAULT_DATA)
-        ss.base = [list(old[i]) if i < len(old) else
-                   (core.DEFAULT_DATA[i] if i < len(core.DEFAULT_DATA) else [100, 7.5, 24, 5, 180])
-                   for i in range(n)]
-        ss.data_names = list(names)
+    st.subheader("1) Decision criteria")
+    st.caption("Rename, delete or add criteria. **Benefit** = higher is better, **Cost** = lower is better.")
+    head = st.columns([4, 3, 2, 1])
+    for col, label in zip(head, ["Criterion", "Unit", "Type", ""]):
+        col.markdown(f"**{label}**")
+    for c in ss.criteria:
+        cid = c["id"]
+        cols = st.columns([4, 3, 2, 1])
+        c["name"] = cols[0].text_input("Criterion", c["name"], key=f"cn{cid}", label_visibility="collapsed").strip()
+        c["unit"] = cols[1].text_input("Unit", c["unit"], key=f"cu{cid}", label_visibility="collapsed").strip()
+        kind = cols[2].selectbox("Type", ["Benefit", "Cost"], 0 if c["benefit"] else 1, key=f"ct{cid}",
+                                 label_visibility="collapsed")
+        c["benefit"] = kind == "Benefit"
+        cols[3].button("🗑️", key=f"del{cid}", on_click=delete_criterion, args=(cid,),
+                       disabled=len(ss.criteria) <= 2, help="Delete this criterion")
+    st.button("➕ Add criterion", on_click=add_criterion, disabled=len(ss.criteria) >= MAX_CRITERIA)
+
+    ids = [c["id"] for c in ss.criteria]
+    CRIT = [c["name"] for c in ss.criteria]
+    UNITS = [c["unit"] for c in ss.criteria]
+    BENEFIT = [c["benefit"] for c in ss.criteria]
+    m = len(CRIT)
+    reserved = {"", "Supplier", "Alternative", "Score", "Weight", "Sum", "_index"}
+    crit_ok = len(set(CRIT)) == m and not reserved.intersection(CRIT)
+    if not crit_ok:
+        st.error("Every criterion needs a different, non-empty name "
+                 "(Supplier, Alternative, Score, Weight and Sum are reserved).")
+        CRIT = [f"{x or 'Criterion'} ({i + 1})" for i, x in enumerate(CRIT)]
+
+    st.subheader("2) Performance data")
+    # The editor gets a fresh table only when names or criteria change, so typed values survive.
+    layout = (tuple(names), tuple(ids), tuple(CRIT))
+    if ss.get("layout") != layout:
+        ss.base = [[ss.vals.get((i, cid)) for cid in ids] for i in range(n)]
+        ss.layout = layout
         ss.version = ss.get("version", 0) + 1
     start = pd.DataFrame(ss.base, columns=CRIT, index=pd.Index(names, name="Supplier"), dtype=float)
     edited = st.data_editor(
         start, key=f"data{ss.version}", width="stretch",
         column_config={"_index": st.column_config.TextColumn("Supplier", disabled=True),
-                       **{c: st.column_config.NumberColumn(c, min_value=0.01, required=True) for c in CRIT}})
+                       **{c: st.column_config.NumberColumn(c, min_value=0.01) for c in CRIT}})
     data = edited.to_numpy(float)
-    ss.current = data.tolist()
-    data_ok = bool(np.isfinite(data).all() and (data > 0).all())
+    for i in range(n):
+        for j, cid in enumerate(ids):
+            ss.vals[(i, cid)] = float(data[i, j]) if np.isfinite(data[i, j]) else None
+    data_ok = bool(np.isfinite(data).all() and (data[np.isfinite(data)] > 0).all())
     if not data_ok:
-        st.error("All values must be filled in and greater than zero.")
+        st.error("Fill in every cell with a number greater than zero (new criteria start empty).")
 
-    st.subheader("2) Criteria pairwise comparison (AHP, Saaty scale)")
+    st.subheader("3) Criteria pairwise comparison (AHP, Saaty scale)")
     st.caption("1 = equal · 3 = moderate · 5 = strong · 7 = very strong · 9 = extreme. "
                "A fraction means the second criterion is the more important one.")
-    pairs, cols = {}, st.columns(2)
-    for k, (i, j) in enumerate(core.DEFAULT_PAIRS):
-        with cols[k % 2]:
-            pairs[(i, j)] = saaty_select(f"{CRIT[i]}  vs  {CRIT[j]}", core.DEFAULT_PAIRS[(i, j)], f"p{i}{j}")
+    pairs, cols, k = {}, st.columns(2), 0
+    for i in range(m):
+        for j in range(i + 1, m):
+            default = core.DEFAULT_PAIRS.get((ids[i], ids[j]), 1)
+            with cols[k % 2]:
+                pairs[(i, j)] = saaty_select(f"{CRIT[i]}  vs  {CRIT[j]}", default, f"p{ids[i]}_{ids[j]}")
+            k += 1
     crit_matrix = core.pairwise_matrix(len(CRIT), pairs)
     live = core.ahp_priorities(crit_matrix)
     if live["cr"] <= 0.1:
@@ -90,12 +138,12 @@ with tab_b:
     else:
         st.error(f"Consistency Ratio = {live['cr']:.4f} > 0.10. Please revise the judgments.")
 
-    st.subheader("3) Optional: judge alternatives by hand (AHP)")
+    st.subheader("4) Optional: judge alternatives by hand (AHP)")
     st.caption("By default AHP builds the supplier comparisons from the data above. "
                "Tick a criterion to replace them with your own Saaty judgments.")
     manual = {}
     for j, c in enumerate(CRIT):
-        if st.checkbox(f"Manual comparison for {c}", key=f"man{j}"):
+        if st.checkbox(f"Manual comparison for {c}", key=f"man{ids[j]}"):
             upper = {}
             with st.expander(f"Which supplier is better on {c}?", expanded=True):
                 cols = st.columns(2)
@@ -103,33 +151,49 @@ with tab_b:
                 for a in range(n):
                     for b in range(a + 1, n):
                         with cols[k % 2]:
-                            upper[(a, b)] = saaty_select(f"{names[a]}  vs  {names[b]}", 1, f"m{n}_{j}_{a}_{b}")
+                            upper[(a, b)] = saaty_select(f"{names[a]}  vs  {names[b]}", 1, f"m{n}_{ids[j]}_{a}_{b}")
                         k += 1
             manual[j] = core.pairwise_matrix(n, upper)
 
 # ---------------- C ----------------
 with tab_c:
     methods = st.multiselect("Techniques to apply", ["AHP", "TOPSIS"], ["AHP", "TOPSIS"])
-    source = st.radio("Weights used by TOPSIS", ["Weights calculated by AHP", "Enter my own weights"])
+    source = st.radio("Criteria weights (used by both techniques)",
+                      ["Calculate them from the pairwise comparisons (AHP)", "Enter my own weights"])
     own = None
+    weights_ok = True
     if source == "Enter my own weights":
-        cols = st.columns(len(CRIT))
-        own = [cols[j].number_input(c, 0.0, 100.0, 20.0, 1.0, key=f"w{j}") for j, c in enumerate(CRIT)]
-        st.caption(f"Total = {sum(own):.0f}. The weights are rescaled to add up to 100%.")
-    weights_ok = own is None or sum(own) > 0
-    if not weights_ok:
-        st.error("At least one weight must be above zero.")
+        st.caption("Type each weight as a decimal (for example 0.25). The total must be exactly 1.")
+        # start from an equal split that adds up to 1; a newly added criterion starts at 0
+        fresh = not any(f"w{cid}" in ss for cid in ids)
+        for j, cid in enumerate(ids):
+            if f"w{cid}" not in ss:
+                share = round(1 / m, 3)
+                ss[f"w{cid}"] = (share if j < m - 1 else round(1 - share * (m - 1), 3)) if fresh else 0.0
+            else:
+                ss[f"w{cid}"] = ss[f"w{cid}"]
+        cols = st.columns(min(m, 5))
+        own = [cols[j % len(cols)].number_input(CRIT[j], 0.0, 1.0, step=0.01, format="%.3f", key=f"w{ids[j]}")
+               for j in range(m)]
+        total = round(sum(own), 6)
+        weights_ok = total == 1
+        if weights_ok:
+            st.success("Total = 1.000 ✅")
+        else:
+            gap = f"reduce by {total - 1:.3f}" if total > 1 else f"add {1 - total:.3f}"
+            st.error(f"Total = {total:.3f}. It must be exactly 1.000 ({gap}).")
 
-    signature = repr((company, problem, names, data.tolist(), crit_matrix.tolist(),
+    signature = repr((company, problem, names, CRIT, UNITS, BENEFIT, data.tolist(), crit_matrix.tolist(),
                       {k: v.tolist() for k, v in manual.items()}, own, methods))
-    ready = names_ok and data_ok and weights_ok and bool(methods)
+    ready = names_ok and crit_ok and data_ok and weights_ok and bool(methods)
     if st.button("🧮 Calculate", type="primary", disabled=not ready):
-        a = core.ahp(data, crit_matrix, manual)
-        w = a["criteria"]["weights"] if own is None else np.array(own)
+        a = core.ahp(data, crit_matrix, BENEFIT, manual, own)
+        w = a["weights"]
         st.session_state.result = dict(
             signature=signature, company=company, names=list(names), data=data.copy(),
-            methods=list(methods), ahp=a, topsis=core.topsis(data, w),
-            lib=core.topsis_pymcdm(data, w), own=own is not None, manual=sorted(manual))
+            criteria=list(CRIT), units=list(UNITS), benefit=list(BENEFIT),
+            methods=list(methods), ahp=a, topsis=core.topsis(data, w, BENEFIT),
+            lib=core.topsis_pymcdm(data, w, BENEFIT), own=own is not None, manual=sorted(manual))
         st.success("Done. Open **📊 Dashboard** for the overview or tab **D** for details.")
 
 # ---------------- Dashboard (before D, because D may stop the script) ----------------
@@ -153,6 +217,8 @@ with tab_d:
 
     names, a, t, methods = res["names"], res["ahp"], res["topsis"], res["methods"]
     results = {"AHP": a, "TOPSIS": t}
+    CRIT, UNITS, BENEFIT = res["criteria"], res["units"], res["benefit"]
+    m_count = len(CRIT)
     st.subheader(f"Recommendation for {res['company']}")
     cols = st.columns(len(methods))
     winners = {}
@@ -163,18 +229,18 @@ with tab_d:
 
     lead = methods[0]
     top = int(np.argmax(results[lead]["scores"]))
-    w = a["criteria"]["weights"] if lead == "AHP" else t["weights"]
+    w = a["weights"]
     main = int(np.argmax(w))
     lines = []
     for j, c in enumerate(CRIT):
         col = res["data"][:, j]
-        best_val = col.max() if core.IS_BENEFIT[j] else col.min()
-        order = 1 + int((col > col[top]).sum() if core.IS_BENEFIT[j] else (col < col[top]).sum())
+        best_val = col.max() if BENEFIT[j] else col.min()
+        order = 1 + int((col > col[top]).sum() if BENEFIT[j] else (col < col[top]).sum())
         note = "the best of all" if col[top] == best_val else f"rank {order} of {len(col)}"
-        lines.append(f"- **{c}** (weight {w[j]:.1%}): {col[top]:g} {core.UNITS[j]}, {note}")
+        lines.append(f"- **{c}** (weight {w[j]:.1%}): {col[top]:g} {UNITS[j]}, {note}")
     st.markdown(f"**Why {names[top]}?** The most important criterion here is **{CRIT[main]}** "
                 f"({w[main]:.1%}). Performance of {names[top]}:\n" + "\n".join(lines))
-    if a["criteria"]["cr"] > 0.1:
+    if not res["own"] and a["criteria"]["cr"] > 0.1:
         st.error("Warning: criteria judgments are inconsistent (CR > 0.10), so do not rely on the AHP weights.")
     for j in res["manual"]:
         if a["alternatives"][j]["cr"] > 0.1:
@@ -205,34 +271,42 @@ with tab_d:
         else:
             st.warning(f"AHP recommends **{winners['AHP']}** while TOPSIS recommends **{winners['TOPSIS']}**.")
         if not order_same:
-            st.markdown("**Why can they differ?** AHP compares suppliers by ratios (105 vs 92 EGP is only a 14% "
-                        "gap) and adds up weighted shares. TOPSIS measures where each supplier sits between the "
-                        "best and the worst value, so the most expensive one is at the extreme even if the gap is small.")
-            if res["own"] or res["manual"]:
+            st.markdown("**Why can they differ?** AHP compares suppliers by ratios, so a small percentage "
+                        "gap stays small, then adds up weighted shares. TOPSIS measures where each supplier sits between the "
+                        "best and the worst value, so the worst value is at the extreme even if the gap is small.")
+            if res["manual"]:
                 st.markdown("Note: the two methods are also using different inputs here "
-                            "(own TOPSIS weights or manual AHP judgments).")
+                            "(manual AHP judgments).")
 
     st.subheader("Charts")
+    w = a["weights"]
     c1, c2 = st.columns(2)
-    c1.plotly_chart(px.pie(names=CRIT, values=a["criteria"]["weights"], title="Criteria weights (AHP)", hole=0.45,
-                           color=CRIT, color_discrete_map=COLORS),
-                    width="stretch")
-    contrib = pd.DataFrame(a["contribution"], columns=CRIT)
+    wi = np.argsort(w, kind="stable")
+    fig = px.bar(x=w[wi], y=[CRIT[i] for i in wi], orientation="h", text=[f"{w[i]:.3f}" for i in wi],
+                 title="Criteria weights (total = 1)", labels={"x": "Weight", "y": ""})
+    c1.plotly_chart(fig, width="stretch")
+    # at most 8 colours: the smallest criteria are grouped as "Other"
+    big = list(np.argsort(-w, kind="stable"))
+    shown = big if m_count <= 8 else big[:7]
+    contrib = pd.DataFrame({CRIT[i]: a["contribution"][:, i] for i in shown})
+    if m_count > 8:
+        contrib["Other"] = a["contribution"][:, big[7:]].sum(axis=1)
+    parts = list(contrib.columns)
     contrib["Alternative"] = names
-    c2.plotly_chart(px.bar(contrib, x="Alternative", y=CRIT, title="What builds each AHP score",
-                           color_discrete_map=COLORS),
-                    width="stretch")
+    c2.plotly_chart(px.bar(contrib, x="Alternative", y=parts, title="What builds each AHP score",
+                           color_discrete_sequence=PALETTE), width="stretch")
 
     st.subheader("Sensitivity analysis: what if one criterion mattered more or less?")
     j = CRIT.index(st.selectbox("Criterion to vary", CRIT, index=0))
     method = st.radio("Method", methods, horizontal=True)
-    base_w = a["criteria"]["weights"] if method == "AHP" else t["weights"]
+    base_w = a["weights"]
     rows = []
     for new in np.linspace(0, 0.9, 46):
         rest = np.delete(base_w, j).sum()
-        nw = base_w * ((1 - new) / rest) if rest > 0 else np.full(len(CRIT), (1 - new) / (len(CRIT) - 1))
+        nw = base_w * ((1 - new) / rest) if rest > 0 else np.full(m_count, (1 - new) / (m_count - 1))
         nw[j] = new
-        s = a["local"] @ nw if method == "AHP" else core.topsis(res["data"], nw)["scores"]
+        nw = nw / nw.sum()  # removes floating-point drift
+        s = a["local"] @ nw if method == "AHP" else core.topsis(res["data"], nw, BENEFIT)["scores"]
         rows += [{"Weight": new, "Alternative": nm, "Score": v} for nm, v in zip(names, s)]
     fig = px.line(pd.DataFrame(rows), x="Weight", y="Score", color="Alternative")
     fig.add_vline(x=float(base_w[j]), line_dash="dash", annotation_text="current")
@@ -245,6 +319,8 @@ with tab_d:
             c = a["criteria"]
             st.markdown("**Step 1. Criteria pairwise matrix** (bottom row = column sums)")
             table(np.vstack([c["matrix"], c["col_sum"]]), CRIT + ["Sum"], CRIT)
+            if res["own"]:
+                st.info("You typed your own weights, so steps 1-3 are shown for reference and are not used.")
             st.markdown("**Step 2. Divide each cell by its column sum. Row average = weight**")
             table(np.column_stack([c["normalized"], c["weights"]]), CRIT, CRIT + ["Weight"])
             st.markdown("**Step 3. Consistency check**")
@@ -252,6 +328,8 @@ with tab_d:
                   ["Weighted sum (A·w)", "Weight", "λ"])
             st.latex(rf"\lambda_{{max}}={c['lambda_max']:.4f}\quad CI=\frac{{\lambda_{{max}}-n}}{{n-1}}={c['ci']:.4f}"
                      rf"\quad CR=\frac{{CI}}{{RI={c['ri']}}}={c['cr']:.4f}")
+            st.markdown(f"**Weights used** (total = {a['weights'].sum():.4f})")
+            table(a["weights"][None, :], ["Weight"], CRIT)
             st.markdown("**Step 4. Priority of each supplier under each criterion**")
             table(a["local"], names, CRIT)
             st.markdown("**Step 5. Final score = Σ (supplier priority × criterion weight)**")

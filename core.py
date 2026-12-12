@@ -1,6 +1,7 @@
 """Calculation engine: AHP and TOPSIS written step by step with NumPy."""
 import numpy as np
 
+# Starting example only: the app lets the user rename, add and delete criteria.
 CRITERIA = ["Price", "Quality", "Delivery Time", "Risk", "Expected Profit"]
 UNITS = ["EGP/kg", "score /10", "hours", "% rejected or late", "thousand EGP/month"]
 IS_BENEFIT = [False, True, False, False, True]
@@ -69,27 +70,36 @@ def ratio_matrix(column, benefit):
     return x[:, None] / x[None, :]
 
 
-def ahp(data, criteria_matrix, manual=None):
-    """manual = {criterion index: pairwise matrix of alternatives} overrides the data ratios."""
+def check_weights(weights):
+    """Weights must be non-negative and add up to exactly 1."""
+    w = np.asarray(weights, float)
+    if (w < 0).any() or abs(w.sum() - 1) > 1e-6:
+        raise ValueError(f"Weights must add up to 1, got {w.sum():.6f}")
+    return w
+
+
+def ahp(data, criteria_matrix, benefit, manual=None, weights=None):
+    """manual  = {criterion index: pairwise matrix of alternatives} overrides the data ratios.
+    weights = criteria weights typed by the user; replaces the pairwise weights."""
     data = np.asarray(data, float)
     manual = manual or {}
     crit = ahp_priorities(criteria_matrix)
-    alt = [ahp_priorities(manual[j] if j in manual else ratio_matrix(data[:, j], IS_BENEFIT[j]))
+    alt = [ahp_priorities(manual[j] if j in manual else ratio_matrix(data[:, j], benefit[j]))
            for j in range(data.shape[1])]
     local = np.column_stack([r["weights"] for r in alt])
-    scores = local @ crit["weights"]
-    return dict(criteria=crit, alternatives=alt, local=local,
-                contribution=local * crit["weights"], scores=scores, rank=ranking(scores))
+    w = crit["weights"] if weights is None else check_weights(weights)
+    scores = local @ w
+    return dict(criteria=crit, weights=w, alternatives=alt, local=local,
+                contribution=local * w, scores=scores, rank=ranking(scores))
 
 
-def topsis(data, weights):
+def topsis(data, weights, benefit):
     x = np.asarray(data, float)
-    w = np.asarray(weights, float)
-    w = w / w.sum()
+    w = check_weights(weights)
     norms = np.sqrt((x ** 2).sum(axis=0))
     r = x / norms
     v = r * w
-    benefit = np.array(IS_BENEFIT)
+    benefit = np.array(benefit, bool)
     best = np.where(benefit, v.max(axis=0), v.min(axis=0))
     worst = np.where(benefit, v.min(axis=0), v.max(axis=0))
     d_best = np.sqrt(((v - best) ** 2).sum(axis=1))
@@ -100,13 +110,12 @@ def topsis(data, weights):
                 d_best=d_best, d_worst=d_worst, scores=closeness, rank=ranking(closeness))
 
 
-def topsis_pymcdm(data, weights):
+def topsis_pymcdm(data, weights, benefit):
     """Same problem solved by the PyMCDM library, for verification."""
     from pymcdm.methods import TOPSIS
     from pymcdm.normalizations import vector_normalization
-    w = np.asarray(weights, float)
-    types = np.where(IS_BENEFIT, 1, -1)
-    return TOPSIS(normalization_function=vector_normalization)(np.asarray(data, float), w / w.sum(), types)
+    types = np.where(np.array(benefit, bool), 1, -1)
+    return TOPSIS(normalization_function=vector_normalization)(np.asarray(data, float), check_weights(weights), types)
 
 
 def ranking(scores):

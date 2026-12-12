@@ -5,6 +5,7 @@ Run:
     streamlit run app.py
 
 Files: app.py (interface), dashboard.py (dashboard tab), core.py (calculations), Manual_Calculations.xlsx (manual solution and verification).
+Criteria can be renamed, added or deleted (2 to 10). Typed weights must total exactly 1.
 All company and supplier data are illustrative assumptions.
 
 ## Deploy on Streamlit Community Cloud
