@@ -1,3 +1,5 @@
+import importlib
+
 import numpy as np
 import pandas as pd
 import plotly.express as px
@@ -6,6 +8,12 @@ import streamlit as st
 
 import core
 import dashboard
+import importer
+
+# After an update, Streamlit can keep the old copies of these files in memory while running
+# the new app.py (that causes a TypeError). Reloading them keeps all files in step.
+for module in (core, dashboard, importer):
+    importlib.reload(module)
 
 st.set_page_config(page_title="Supplier Selection DSS", page_icon="🍗", layout="wide")
 
@@ -30,6 +38,31 @@ def add_criterion():
 
 def delete_criterion(cid):
     ss.criteria = [c for c in ss.criteria if c["id"] != cid]
+
+
+def load_file(parsed):
+    """Button callback: put the uploaded suppliers, criteria and numbers into the app."""
+    ids = {c["name"]: c["id"] for c in ss.criteria}  # same name keeps its AHP judgments
+    criteria = []
+    for name, unit, benefit in zip(parsed["criteria"], parsed["units"], parsed["benefit"]):
+        cid = ids.get(name)
+        if cid is None:
+            cid, ss.next_id = ss.next_id, ss.next_id + 1
+        criteria.append(dict(id=cid, name=name, unit=unit, benefit=benefit))
+        ss[f"cn{cid}"], ss[f"cu{cid}"] = name, unit
+        ss[f"ct{cid}"] = "Benefit" if benefit else "Cost"
+    ss.criteria = criteria
+    ss.n_alt = len(parsed["names"])
+    for i, name in enumerate(parsed["names"]):
+        ss[f"name{i}"] = name
+    ss.vals = {(i, c["id"]): float(parsed["data"][i, j])
+               for i in range(len(parsed["names"])) for j, c in enumerate(criteria)}
+    # old supplier judgments and typed weights belong to the old data
+    for key in [k for k in ss.keys() if str(k).startswith("man") or (str(k)[:1] in ("m", "w") and str(k)[1:2].isdigit())]:
+        del ss[key]
+    ss.pop("layout", None)
+    ss.pop("result", None)
+    ss.loaded = f"Loaded {len(parsed['names'])} suppliers and {len(criteria)} criteria."
 
 SCALE = [9, 8, 7, 6, 5, 4, 3, 2, 1, 1/2, 1/3, 1/4, 1/5, 1/6, 1/7, 1/8, 1/9]
 
@@ -59,12 +92,14 @@ tab_a, tab_b, tab_c, tab_d, tab_dash = st.tabs(
 with tab_a:
     company = st.text_input("Company name", core.DEFAULT_COMPANY)
     problem = st.text_area("Problem to solve", core.DEFAULT_PROBLEM)
-    n = int(st.number_input("Number of alternatives", 2, 8, len(core.DEFAULT_NAMES)))
+    ss.setdefault("n_alt", len(core.DEFAULT_NAMES))
+    n = int(st.number_input("Number of alternatives", importer.MIN_ITEMS, importer.MAX_ITEMS, key="n_alt"))
     cols = st.columns(4)
     names = []
     for i in range(n):
-        default = core.DEFAULT_NAMES[i] if i < len(core.DEFAULT_NAMES) else f"Supplier {i + 1}"
-        names.append(cols[i % 4].text_input(f"Alternative {i + 1}", default, key=f"name{i}").strip())
+        ss.setdefault(f"name{i}",
+                      core.DEFAULT_NAMES[i] if i < len(core.DEFAULT_NAMES) else f"Supplier {i + 1}")
+        names.append(cols[i % 4].text_input(f"Alternative {i + 1}", key=f"name{i}").strip())
     names_ok = all(names) and len(set(names)) == n
     if not names_ok:
         st.error("Every alternative needs a different, non-empty name.")
@@ -72,6 +107,26 @@ with tab_a:
 
 # ---------------- B ----------------
 with tab_b:
+    with st.expander("📂 Load the data from an Excel file", expanded=True):
+        st.caption("First column: supplier names. One column per criterion. "
+                   "Add a **Type** row (Benefit / Cost) and, if you like, a **Unit** row.")
+        template_slot = st.empty()
+        upload = st.file_uploader("Upload an Excel or CSV file", type=["xlsx", "xlsm", "csv"])
+        if upload is not None:
+            try:
+                parsed = importer.read_file(upload, upload.name)
+            except ValueError as exc:
+                st.error(str(exc))
+            else:
+                st.dataframe(pd.DataFrame(parsed["data"], columns=parsed["criteria"],
+                                          index=pd.Index(parsed["names"], name="Supplier")), width="stretch")
+                if parsed["assumed"]:
+                    st.warning("The file has no Type row, so every criterion is treated as **Benefit**. "
+                               "After loading, set the Cost ones below.")
+                st.button("✅ Use this data", type="primary", on_click=load_file, args=(parsed,))
+        if "loaded" in ss:
+            st.success(ss.pop("loaded") + " Check them below, review the pairwise comparisons, then Calculate.")
+
     st.subheader("1) Decision criteria")
     st.caption("Rename, delete or add criteria. **Benefit** = higher is better, **Cost** = lower is better.")
     head = st.columns([4, 3, 2, 1])
@@ -80,10 +135,12 @@ with tab_b:
     for c in ss.criteria:
         cid = c["id"]
         cols = st.columns([4, 3, 2, 1])
-        c["name"] = cols[0].text_input("Criterion", c["name"], key=f"cn{cid}", label_visibility="collapsed").strip()
-        c["unit"] = cols[1].text_input("Unit", c["unit"], key=f"cu{cid}", label_visibility="collapsed").strip()
-        kind = cols[2].selectbox("Type", ["Benefit", "Cost"], 0 if c["benefit"] else 1, key=f"ct{cid}",
-                                 label_visibility="collapsed")
+        ss.setdefault(f"cn{cid}", c["name"])
+        ss.setdefault(f"cu{cid}", c["unit"])
+        ss.setdefault(f"ct{cid}", "Benefit" if c["benefit"] else "Cost")
+        c["name"] = cols[0].text_input("Criterion", key=f"cn{cid}", label_visibility="collapsed").strip()
+        c["unit"] = cols[1].text_input("Unit", key=f"cu{cid}", label_visibility="collapsed").strip()
+        kind = cols[2].selectbox("Type", ["Benefit", "Cost"], key=f"ct{cid}", label_visibility="collapsed")
         c["benefit"] = kind == "Benefit"
         cols[3].button("🗑️", key=f"del{cid}", on_click=delete_criterion, args=(cid,),
                        disabled=len(ss.criteria) <= 2, help="Delete this criterion")
@@ -120,6 +177,10 @@ with tab_b:
     data_ok = bool(np.isfinite(data).all() and (data[np.isfinite(data)] > 0).all())
     if not data_ok:
         st.error("Fill in every cell with a number greater than zero (new criteria start empty).")
+    template_slot.download_button(
+        "⬇️ Download the Excel template (current data)",
+        importer.template(names, CRIT, UNITS, BENEFIT, data), "supplier_data.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
     st.subheader("3) Criteria pairwise comparison (AHP, Saaty scale)")
     st.caption("1 = equal · 3 = moderate · 5 = strong · 7 = very strong · 9 = extreme. "

@@ -3,3 +3,4 @@ plotly==7.2.0
 pymcdm==1.4.1
 numpy
 pandas
+openpyxl
