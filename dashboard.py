@@ -4,8 +4,10 @@ from html import escape
 import numpy as np
 import streamlit as st
 
+# light-dark(a, b): first colour in light mode, second in dark mode. Streamlit sets the mode on
+# the page itself, so the dashboard follows the menu switch at once.
 CSS = """<style>
-.dss{font-family:"Source Sans Pro","Source Sans 3",Arial,sans-serif;color:#16233b;display:flex;flex-direction:column;gap:16px}
+.dss{font-family:"Source Sans Pro","Source Sans 3",Arial,sans-serif;color:light-dark(#16233b,#e6edf7);display:flex;flex-direction:column;gap:16px}
 .dss *{box-sizing:border-box;margin:0;padding:0}
 .dss .hero{background:linear-gradient(120deg,#14213d,#1f4e8c);color:#fff;border-radius:16px;padding:24px 28px;
   display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px}
@@ -16,20 +18,20 @@ CSS = """<style>
 .dss .score{background:rgba(255,255,255,.12);border-radius:12px;padding:12px 20px;text-align:center;min-width:130px}
 .dss .score b{font-size:28px}
 .dss .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px}
-.dss .card{background:#fff;border:1px solid #e3e8f0;border-radius:14px;padding:18px 20px;box-shadow:0 2px 8px rgba(20,33,61,.06)}
-.dss .tile small{display:block;color:#64748b;font-size:14px}
+.dss .card{background:light-dark(#fff,#1a1f2b);border:1px solid light-dark(#e3e8f0,#2d3546);border-radius:14px;padding:18px 20px;box-shadow:0 2px 8px rgba(20,33,61,.06)}
+.dss .tile small{display:block;color:light-dark(#64748b,#9aa8bd);font-size:14px}
 .dss .tile b{display:block;font-size:28px;line-height:1.35}
-.dss .tile span{color:#64748b;font-size:13px}
-.dss h4{font-size:17px;font-weight:700;margin-bottom:12px;color:#16233b;padding:0}
+.dss .tile span{color:light-dark(#64748b,#9aa8bd);font-size:13px}
+.dss h4{font-size:17px;font-weight:700;margin-bottom:12px;color:light-dark(#16233b,#e6edf7);padding:0}
 .dss .scroll{overflow-x:auto}
 .dss table{width:100%;border-collapse:collapse;font-size:15px;margin:0}
-.dss th{color:#64748b;font-size:13px;font-weight:600;text-align:left;padding:6px 10px;border:0;border-bottom:1px solid #e3e8f0;background:none}
-.dss td{padding:9px 10px;border:0;border-bottom:1px solid #eef1f6;vertical-align:middle}
-.dss tr.win td{background:#eef5fe;font-weight:700}
-.dss .rank{display:inline-flex;width:28px;height:28px;border-radius:50%;background:#eef1f6;align-items:center;justify-content:center;font-weight:700;font-size:14px}
+.dss th{color:light-dark(#64748b,#9aa8bd);font-size:13px;font-weight:600;text-align:left;padding:6px 10px;border:0;border-bottom:1px solid light-dark(#e3e8f0,#2d3546);background:none}
+.dss td{padding:9px 10px;border:0;border-bottom:1px solid light-dark(#eef1f6,#262d3b);vertical-align:middle}
+.dss tr.win td{background:light-dark(#eef5fe,#1c3252);font-weight:700}
+.dss .rank{display:inline-flex;width:28px;height:28px;border-radius:50%;background:light-dark(#eef1f6,#2d3546);align-items:center;justify-content:center;font-weight:700;font-size:14px}
 .dss tr.win .rank{background:#2a78d6;color:#fff}
 .dss .barcell{display:flex;align-items:center;gap:10px;min-width:150px}
-.dss .track{flex:1;height:10px;background:#eef1f6;border-radius:6px;overflow:hidden}
+.dss .track{flex:1;height:10px;background:light-dark(#eef1f6,#2d3546);border-radius:6px;overflow:hidden}
 .dss .fill{height:100%;background:#2a78d6;border-radius:6px}
 .dss .val{min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
 .dss .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px}
@@ -40,8 +42,8 @@ CSS = """<style>
 .dss .heat td{text-align:center;border:0;border-radius:8px;padding:10px 8px;white-space:nowrap}
 .dss .heat td.name{text-align:left;background:none;font-weight:600}
 .dss .chip{display:inline-block;border-radius:20px;padding:5px 12px;margin:0 8px 8px 0;font-size:14px}
-.dss .good{background:#e6f6ee;color:#0b6b41}
-.dss .bad{background:#fdf0e3;color:#8a4b0f}
+.dss .good{background:light-dark(#e6f6ee,#123527);color:light-dark(#0b6b41,#7fe0b0)}
+.dss .bad{background:light-dark(#fdf0e3,#3a2a17);color:light-dark(#8a4b0f,#f5c58a)}
 </style>"""
 
 

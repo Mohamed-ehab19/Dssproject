@@ -15,7 +15,7 @@ import importer
 for module in (core, dashboard, importer):
     importlib.reload(module)
 
-st.set_page_config(page_title="Supplier Selection DSS", page_icon="🍗", layout="wide")
+st.set_page_config(page_title="Supplier Selection DSS", layout="wide")
 
 PALETTE = ["#2a78d6", "#1baf7a", "#eda100", "#008300", "#4a3aa7", "#e34948", "#e87ba4", "#eb6834"]
 MAX_CRITERIA = 10
@@ -81,8 +81,9 @@ def table(values, index, columns, digits=4):
                  width="stretch")
 
 
-st.title("🍗 Supplier Selection Decision Support System")
-st.caption("AHP + TOPSIS · change any input, then press **Calculate**")
+st.title("Supplier Selection Decision Support System")
+st.caption("AHP + TOPSIS · change any input, then press **Calculate** · "
+           "Light / Dark mode: menu **⋮** (top right)")
 
 tab_a, tab_b, tab_c, tab_d, tab_dash = st.tabs(
     ["A. Problem Definition", "B. Data Input", "C. Apply Techniques", "D. Results & Recommendation",
@@ -131,7 +132,7 @@ with tab_b:
     st.caption("Rename, delete or add criteria. **Benefit** = higher is better, **Cost** = lower is better.")
     head = st.columns([4, 3, 2, 1])
     for col, label in zip(head, ["Criterion", "Unit", "Type", ""]):
-        col.markdown(f"**{label}**")
+        col.markdown(f"**{label}**" if label else "")
     for c in ss.criteria:
         cid = c["id"]
         cols = st.columns([4, 3, 2, 1])
