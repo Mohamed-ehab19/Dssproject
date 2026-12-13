@@ -17,7 +17,7 @@ import ui
 for module in (core, ui, dashboard, importer):
     importlib.reload(module)
 
-st.set_page_config(page_title="Supplier Selection DSS", layout="wide")
+st.set_page_config(page_title="Optima · Supplier Selection DSS", layout="wide")
 
 MAX_CRITERIA = 10
 ss = st.session_state
@@ -83,6 +83,7 @@ def table(values, index, columns, digits=4):
 
 
 ui.style()
+ui.brand()
 st.title("Supplier Selection Decision Support System")
 st.caption("AHP + TOPSIS · change any input, then press **Calculate** · "
            "Light / Dark mode: menu **⋮** (top right)")

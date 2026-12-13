@@ -12,7 +12,7 @@ def _uri(svg):
     return "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
 
 
-# Banner artwork (our own drawing): city, road and a delivery truck with fresh chicken.
+# Banner artwork (our own drawing): city, road and a delivery truck.
 _CITY = _uri(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 220" preserveAspectRatio="xMaxYMax slice">'
     '<circle cx="400" cy="72" r="46" fill="#ffd08a" opacity=".55"/>'
@@ -29,8 +29,8 @@ _TRUCK = _uri(
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 230 120">'
     '<rect x="4" y="14" width="142" height="78" rx="9" fill="#fff"/>'
     '<rect x="4" y="68" width="142" height="12" fill="#f7941d"/>'
-    '<text x="75" y="44" font-family="Arial" font-size="17" font-weight="700" fill="#4c1d95" text-anchor="middle">FRESH</text>'
-    '<text x="75" y="62" font-family="Arial" font-size="13" font-weight="700" fill="#f7941d" text-anchor="middle">CHICKEN</text>'
+    '<text x="75" y="44" font-family="Arial" font-size="17" font-weight="700" fill="#4c1d95" text-anchor="middle">SMART</text>'
+    '<text x="75" y="62" font-family="Arial" font-size="13" font-weight="700" fill="#f7941d" text-anchor="middle">DECISIONS</text>'
     '<path d="M152 38h38c6 0 11 3 14 8l18 27c2 3 3 6 3 9v10h-73z" fill="#f7941d"/>'
     '<path d="M160 46h28l17 25h-45z" fill="#dbeafe"/>'
     '<rect x="4" y="90" width="221" height="9" rx="4" fill="#2e1a63"/>'
@@ -91,6 +91,13 @@ h2,h3{letter-spacing:-.01em}
 .x.hero .title{position:relative;font-size:38px;font-weight:800;line-height:1.15}
 .x.hero .text{position:relative;max-width:560px;font-size:15px;opacity:.95}
 @media(max-width:800px){.x.hero .truck,.x.hero .city{display:none}.x.hero .title{font-size:28px}}
+
+/* team name at the top */
+.x.brand{flex-direction:row;align-items:center;gap:12px}
+.x.brand .logo{width:46px;height:46px;border-radius:14px;display:flex;align-items:center;justify-content:center;color:#fff;
+  font-size:26px;font-weight:800;background:linear-gradient(135deg,#5b3df0,#f7941d);box-shadow:0 8px 18px #6d4aff44;animation:float 3s ease-in-out infinite}
+.x.brand b{display:block;font-size:24px;font-weight:800;letter-spacing:.18em;line-height:1.2;
+  background:linear-gradient(90deg,#6d4aff,#f7941d);-webkit-background-clip:text;background-clip:text;color:transparent}
 
 /* number cards */
 .x .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
@@ -170,6 +177,10 @@ h2,h3{letter-spacing:-.01em}
 
 def style():
     st.html(_CSS)
+
+
+def brand():
+    st.html('<div class="x brand"><span class="logo">O</span><div><b>OPTIMA</b><span class="sub">Decision Support Team</span></div></div>')
 
 
 def hero(badge, title, text):
