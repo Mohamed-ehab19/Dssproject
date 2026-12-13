@@ -1,4 +1,5 @@
 import importlib
+from html import escape
 
 import numpy as np
 import pandas as pd
@@ -9,15 +10,15 @@ import streamlit as st
 import core
 import dashboard
 import importer
+import ui
 
 # After an update, Streamlit can keep the old copies of these files in memory while running
 # the new app.py (that causes a TypeError). Reloading them keeps all files in step.
-for module in (core, dashboard, importer):
+for module in (core, ui, dashboard, importer):
     importlib.reload(module)
 
 st.set_page_config(page_title="Supplier Selection DSS", layout="wide")
 
-PALETTE = ["#2a78d6", "#1baf7a", "#eda100", "#008300", "#4a3aa7", "#e34948", "#e87ba4", "#eb6834"]
 MAX_CRITERIA = 10
 ss = st.session_state
 if "criteria" not in ss:
@@ -81,16 +82,18 @@ def table(values, index, columns, digits=4):
                  width="stretch")
 
 
+ui.style()
 st.title("Supplier Selection Decision Support System")
 st.caption("AHP + TOPSIS · change any input, then press **Calculate** · "
            "Light / Dark mode: menu **⋮** (top right)")
 
-tab_a, tab_b, tab_c, tab_d, tab_dash = st.tabs(
-    ["A. Problem Definition", "B. Data Input", "C. Apply Techniques", "D. Results & Recommendation",
-     "📊 Dashboard"])
+TABS = ["A. Problem Definition", "B. Data Input", "C. Apply Techniques", "D. Results & Recommendation",
+        "📊 Dashboard"]
+tab_a, tab_b, tab_c, tab_d, tab_dash = st.tabs(TABS, key="main_tab", on_change="rerun")
 
 # ---------------- A ----------------
 with tab_a:
+    ui.hero("Step A · Problem", "Define the problem", "Who is deciding, what is the question, and which suppliers are on the table.")
     company = st.text_input("Company name", core.DEFAULT_COMPANY)
     problem = st.text_area("Problem to solve", core.DEFAULT_PROBLEM)
     ss.setdefault("n_alt", len(core.DEFAULT_NAMES))
@@ -108,6 +111,7 @@ with tab_a:
 
 # ---------------- B ----------------
 with tab_b:
+    ui.hero("Step B · Data", "Criteria and performance data", "Upload an Excel file or type the numbers, then compare the criteria in pairs.")
     with st.expander("📂 Load the data from an Excel file", expanded=True):
         st.caption("First column: supplier names. One column per criterion. "
                    "Add a **Type** row (Benefit / Cost) and, if you like, a **Unit** row.")
@@ -219,6 +223,7 @@ with tab_b:
 
 # ---------------- C ----------------
 with tab_c:
+    ui.hero("Step C · Techniques", "Apply AHP and TOPSIS", "Choose the techniques and the weights, then press Calculate.")
     methods = st.multiselect("Techniques to apply", ["AHP", "TOPSIS"], ["AHP", "TOPSIS"])
     source = st.radio("Criteria weights (used by both techniques)",
                       ["Calculate them from the pairwise comparisons (AHP)", "Enter my own weights"])
@@ -266,7 +271,7 @@ with tab_dash:
     else:
         if res["signature"] != signature:
             st.warning("Inputs changed since the last calculation. Press **Calculate** again (tab C).")
-        dashboard.render(res)
+        dashboard.render(res, TABS[3])
 
 # ---------------- D ----------------
 with tab_d:
@@ -281,13 +286,10 @@ with tab_d:
     results = {"AHP": a, "TOPSIS": t}
     CRIT, UNITS, BENEFIT = res["criteria"], res["units"], res["benefit"]
     m_count = len(CRIT)
+    ui.hero("Step D · Results", "Results and recommendation", "The ranking, the reasons behind it and every calculation step.")
     st.subheader(f"Recommendation for {res['company']}")
-    cols = st.columns(len(methods))
-    winners = {}
-    for col, m in zip(cols, methods):
-        best = [names[i] for i in np.where(results[m]["rank"] == 1)[0]]
-        winners[m] = " / ".join(best)
-        col.metric(f"Best by {m}", winners[m], f"score {results[m]['scores'].max():.4f}", delta_color="off", delta_arrow="off")
+    winners = {m: " / ".join(names[i] for i in np.where(results[m]["rank"] == 1)[0]) for m in methods}
+    banner_slot = st.empty()
 
     lead = methods[0]
     top = int(np.argmax(results[lead]["scores"]))
@@ -300,8 +302,16 @@ with tab_d:
         order = 1 + int((col > col[top]).sum() if BENEFIT[j] else (col < col[top]).sum())
         note = "the best of all" if col[top] == best_val else f"rank {order} of {len(col)}"
         lines.append(f"- **{c}** (weight {w[j]:.1%}): {col[top]:g} {UNITS[j]}, {note}")
-    st.markdown(f"**Why {names[top]}?** The most important criterion here is **{CRIT[main]}** "
-                f"({w[main]:.1%}). Performance of {names[top]}:\n" + "\n".join(lines))
+    nums = "".join(f'<span class="num"><b>{results[m]["scores"].max():.4f}</b><br>{m} score</span>' for m in methods)
+    best_by = " · ".join(f"Best by {m}: {winners[m]}" for m in methods)
+    banner_slot.html(
+        f'<div class="x"><div class="duo"><div class="winner"><div><div class="label">Recommended supplier</div>'
+        f'<div class="name">🏆 {escape(winners[lead])}</div><div>{escape(best_by)}</div></div><div>{nums}</div></div>'
+        f'<div class="why"><div class="sub">MOST IMPORTANT CRITERION</div><h4>{escape(CRIT[main])}</h4>'
+        f'<span class="chip bad">weight {w[main]:.1%}</span></div></div></div>')
+    with st.container(key="card_why"):
+        st.markdown(f"**Why {names[top]}?** The most important criterion here is **{CRIT[main]}** "
+                    f"({w[main]:.1%}). Performance of {names[top]}:\n" + "\n".join(lines))
     if not res["own"] and a["criteria"]["cr"] > 0.1:
         st.error("Warning: criteria judgments are inconsistent (CR > 0.10), so do not rely on the AHP weights.")
     for j in res["manual"]:
@@ -313,13 +323,20 @@ with tab_d:
     for m in methods:
         rank[f"{m} score"] = results[m]["scores"]
         rank[f"{m} rank"] = results[m]["rank"]
-    st.dataframe(rank.sort_values(f"{lead} rank").style.format({f"{m} score": "{:.4f}" for m in methods}),
-                 hide_index=True, width="stretch")
+    for col, m in zip(st.columns(len(methods)), methods):
+        rows = "".join(
+            f'<tr class="{"win" if results[m]["rank"][i] == 1 else ""}"><td>#{results[m]["rank"][i]}</td>'
+            f'<td>{escape(names[i])}</td><td><b>{results[m]["scores"][i]:.4f}</b></td></tr>'
+            for i in np.argsort(results[m]["rank"], kind="stable"))
+        with col.container(key=f"card_rank_{m}"):
+            st.html(f'<div class="x"><h4>{m} ranking</h4><table><tr><th>Rank</th><th>Supplier</th><th>Score</th></tr>'
+                    f'{rows}</table></div>')
 
     cols = st.columns(len(methods))
     for col, m in zip(cols, methods):
         d = pd.DataFrame({"Alternative": names, "Score": results[m]["scores"]}).sort_values("Score")
-        fig = px.bar(d, x="Score", y="Alternative", orientation="h", title=f"{m} scores", text_auto=".3f")
+        fig = px.bar(d, x="Score", y="Alternative", orientation="h", title=f"{m} scores", text_auto=".3f",
+                     color_discrete_sequence=[ui.AHP if m == "AHP" else ui.TOPSIS])
         col.plotly_chart(fig, width="stretch")
 
     if len(methods) == 2:
@@ -345,7 +362,8 @@ with tab_d:
     c1, c2 = st.columns(2)
     wi = np.argsort(w, kind="stable")
     fig = px.bar(x=w[wi], y=[CRIT[i] for i in wi], orientation="h", text=[f"{w[i]:.3f}" for i in wi],
-                 title="Criteria weights (total = 1)", labels={"x": "Weight", "y": ""})
+                 title="Criteria weights (total = 1)", labels={"x": "Weight", "y": ""},
+                 color_discrete_sequence=[ui.AHP])
     c1.plotly_chart(fig, width="stretch")
     # at most 8 colours: the smallest criteria are grouped as "Other"
     big = list(np.argsort(-w, kind="stable"))
@@ -356,7 +374,8 @@ with tab_d:
     parts = list(contrib.columns)
     contrib["Alternative"] = names
     c2.plotly_chart(px.bar(contrib, x="Alternative", y=parts, title="What builds each AHP score",
-                           color_discrete_sequence=PALETTE), width="stretch")
+                           color_discrete_map={**{c: ui.COLORS[i] for i, c in enumerate(CRIT)}, "Other": "#94a3b8"},
+                           labels={"value": "Points", "variable": "Criterion"}), width="stretch")
 
     st.subheader("Sensitivity analysis: what if one criterion mattered more or less?")
     j = CRIT.index(st.selectbox("Criterion to vary", CRIT, index=0))
@@ -370,7 +389,8 @@ with tab_d:
         nw = nw / nw.sum()  # removes floating-point drift
         s = a["local"] @ nw if method == "AHP" else core.topsis(res["data"], nw, BENEFIT)["scores"]
         rows += [{"Weight": new, "Alternative": nm, "Score": v} for nm, v in zip(names, s)]
-    fig = px.line(pd.DataFrame(rows), x="Weight", y="Score", color="Alternative")
+    fig = px.line(pd.DataFrame(rows), x="Weight", y="Score", color="Alternative",
+                  color_discrete_sequence=ui.COLORS)
     fig.add_vline(x=float(base_w[j]), line_dash="dash", annotation_text="current")
     fig.update_xaxes(tickformat=".0%", title=f"Weight of {CRIT[j]}")
     st.plotly_chart(fig, width="stretch")

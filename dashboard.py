@@ -1,152 +1,152 @@
-"""One-screen management dashboard, drawn with HTML/CSS so it looks the same on every screen."""
+"""One-screen management dashboard: cards, charts and tables built from the last calculation."""
 from html import escape
 
 import numpy as np
+import plotly.graph_objects as go
 import streamlit as st
 
-# light-dark(a, b): first colour in light mode, second in dark mode. Streamlit sets the mode on
-# the page itself, so the dashboard follows the menu switch at once.
-CSS = """<style>
-.dss{font-family:"Source Sans Pro","Source Sans 3",Arial,sans-serif;color:light-dark(#16233b,#e6edf7);display:flex;flex-direction:column;gap:16px}
-.dss *{box-sizing:border-box;margin:0;padding:0}
-.dss .hero{background:linear-gradient(120deg,#14213d,#1f4e8c);color:#fff;border-radius:16px;padding:24px 28px;
-  display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:16px}
-.dss .hero small{display:block;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#b9d2f3}
-.dss .hero b{display:block;font-size:36px;line-height:1.2}
-.dss .hero .why{font-size:15px;color:#dbe8fb;max-width:620px}
-.dss .scores{display:flex;gap:12px;flex-wrap:wrap}
-.dss .score{background:rgba(255,255,255,.12);border-radius:12px;padding:12px 20px;text-align:center;min-width:130px}
-.dss .score b{font-size:28px}
-.dss .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px}
-.dss .card{background:light-dark(#fff,#1a1f2b);border:1px solid light-dark(#e3e8f0,#2d3546);border-radius:14px;padding:18px 20px;box-shadow:0 2px 8px rgba(20,33,61,.06)}
-.dss .tile small{display:block;color:light-dark(#64748b,#9aa8bd);font-size:14px}
-.dss .tile b{display:block;font-size:28px;line-height:1.35}
-.dss .tile span{color:light-dark(#64748b,#9aa8bd);font-size:13px}
-.dss h4{font-size:17px;font-weight:700;margin-bottom:12px;color:light-dark(#16233b,#e6edf7);padding:0}
-.dss .scroll{overflow-x:auto}
-.dss table{width:100%;border-collapse:collapse;font-size:15px;margin:0}
-.dss th{color:light-dark(#64748b,#9aa8bd);font-size:13px;font-weight:600;text-align:left;padding:6px 10px;border:0;border-bottom:1px solid light-dark(#e3e8f0,#2d3546);background:none}
-.dss td{padding:9px 10px;border:0;border-bottom:1px solid light-dark(#eef1f6,#262d3b);vertical-align:middle}
-.dss tr.win td{background:light-dark(#eef5fe,#1c3252);font-weight:700}
-.dss .rank{display:inline-flex;width:28px;height:28px;border-radius:50%;background:light-dark(#eef1f6,#2d3546);align-items:center;justify-content:center;font-weight:700;font-size:14px}
-.dss tr.win .rank{background:#2a78d6;color:#fff}
-.dss .barcell{display:flex;align-items:center;gap:10px;min-width:150px}
-.dss .track{flex:1;height:10px;background:light-dark(#eef1f6,#2d3546);border-radius:6px;overflow:hidden}
-.dss .fill{height:100%;background:#2a78d6;border-radius:6px}
-.dss .val{min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
-.dss .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(330px,1fr));gap:16px}
-.dss .wrow{display:grid;grid-template-columns:minmax(90px,150px) 1fr 52px;gap:10px;align-items:center;margin-bottom:12px;font-size:14px}
-.dss table.heat{border-collapse:separate;border-spacing:3px}
-.dss .heat th{text-align:center;border:0}
-.dss .heat th:first-child{text-align:left}
-.dss .heat td{text-align:center;border:0;border-radius:8px;padding:10px 8px;white-space:nowrap}
-.dss .heat td.name{text-align:left;background:none;font-weight:600}
-.dss .chip{display:inline-block;border-radius:20px;padding:5px 12px;margin:0 8px 8px 0;font-size:14px}
-.dss .good{background:light-dark(#e6f6ee,#123527);color:light-dark(#0b6b41,#7fe0b0)}
-.dss .bad{background:light-dark(#fdf0e3,#3a2a17);color:light-dark(#8a4b0f,#f5c58a)}
-</style>"""
+import ui
 
 
-def _shade(x):
-    """Light-to-dark blue for x in [0, 1]; returns background and text colour."""
-    low, high = np.array([238, 245, 254]), np.array([20, 75, 145])
-    r, g, b = (low + (high - low) * x).astype(int)
-    return f"rgb({r},{g},{b})", "#fff" if x > 0.55 else "#16233b"
-
-
-def build_html(res):
-    names = [escape(x) for x in res["names"]]
-    crit = [escape(x) for x in res["criteria"]]
-    units = [escape(x) for x in res["units"]]
-    benefit = np.array(res["benefit"], bool)
-    data, methods = res["data"], res["methods"]
-    results = {"AHP": res["ahp"], "TOPSIS": res["topsis"]}
-    lead = methods[0]
-    scores = results[lead]["scores"]
-    order = np.argsort(results[lead]["rank"], kind="stable")
-    best, second = int(order[0]), int(order[1])
-    w = res["ahp"]["weights"]
-    winners = {m: " / ".join(names[i] for i in np.where(results[m]["rank"] == 1)[0]) for m in methods}
-    agree = len(set(winners.values())) == 1
-
+def _strengths(res, best):
+    """Criteria where this supplier has the best or the worst value."""
     strong, weak = [], []
-    for j, c in enumerate(crit):
-        col = data[:, j]
-        top, bottom = (col.max(), col.min()) if benefit[j] else (col.min(), col.max())
-        label = f"{c}: {col[best]:g} {units[j]}"
+    for j, c in enumerate(res["criteria"]):
+        col = res["data"][:, j]
+        top, bottom = (col.max(), col.min()) if res["benefit"][j] else (col.min(), col.max())
+        label = escape(f"{c}: {col[best]:g} {res['units'][j]}")
         if col[best] == top:
             strong.append(label)
         elif col[best] == bottom:
             weak.append(label)
+    return strong, weak
 
-    main = int(np.argmax(w))
-    why = f"Most important criterion: {crit[main]} (weight {w[main]:.3f}). "
-    why += f"{names[best]} is the best of all on {len(strong)} of {len(crit)} criteria."
-    hero_scores = "".join(
-        f'<div class="score"><small>{m} score</small><b>{results[m]["scores"][best]:.3f}</b></div>' for m in methods)
-    html = [CSS, '<div class="dss">',
-            f'<div class="hero"><div><small>{escape(res["company"])} · recommended supplier</small>'
-            f'<b>🏆 {winners[lead]}</b><div class="why">{why}</div></div><div class="scores">{hero_scores}</div></div>']
 
-    # ---- tiles
-    gap = f"{(scores[best] - scores[second]) / scores[second]:.0%}" if scores[second] > 0 else "n/a"
+def _show(fig, key, height):
+    fig.update_layout(height=height, margin=dict(l=0, r=0, t=10, b=0),
+                      paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
+    st.plotly_chart(fig, width="stretch", key=key, config={"displayModeBar": False})
+
+
+def _kpis(items):
+    cards = "".join(
+        f'<div class="kpi" style="--c:{color};animation-delay:{k * .1:.1f}s"><div class="ico">{icon}</div><div>'
+        f'<small>{label}</small><b>{value}</b><span class="sub">{note}</span></div></div>'
+        for k, (color, icon, label, value, note) in enumerate(items))
+    st.html(f'<div class="x"><div class="kpis">{cards}</div></div>')
+
+
+def _go_to(tab):
+    st.session_state.main_tab = tab
+
+
+def render(res, results_tab):
+    names, crit = res["names"], res["criteria"]
+    safe = [escape(x) for x in names]
+    methods = res["methods"]
+    results = {"AHP": res["ahp"], "TOPSIS": res["topsis"]}
+    w = res["ahp"]["weights"]
+    winners = {m: " / ".join(safe[i] for i in np.where(results[m]["rank"] == 1)[0]) for m in methods}
+    agree = len(set(winners.values())) == 1
+
+    ui.hero(f"{res['company']} · {' + '.join(methods)}", "Decision overview",
+            "Compare the suppliers and make a reliable choice using several criteria at once.")
+
+    lead = methods[0]
     if len(methods) == 2:
-        agreement = ("Techniques agree", "✅ Yes" if agree else "⚠️ No",
-                     "same winner" if agree else " vs ".join(winners.values()))
-    else:
-        agreement = ("Technique used", lead, "one technique selected")
+        lead = st.segmented_control("Show the ranking by", methods, default=methods[0], required=True,
+                                    key="dash_method")
+    scores, rank = results[lead]["scores"], results[lead]["rank"]
+    order = np.argsort(rank, kind="stable")
+    best, second = int(order[0]), int(order[1])
+
     cr = res["ahp"]["criteria"]["cr"]
     if res["own"]:
-        consistency = ("Weights", "✍️ Manual", "typed by the user, total = 1")
+        check = ("#12b886", "✍️", "Weights", "Manual", "typed by you, total = 1")
     else:
-        consistency = ("Consistency ratio", f"{'✅' if cr <= 0.1 else '⚠️'} {cr:.3f}",
-                       "acceptable (≤ 0.10)" if cr <= 0.1 else "revise the judgments")
-    tiles = [(f"Lead over 2nd place ({lead})", gap, f"ahead of {names[second]}"), agreement, consistency,
-             ("Compared", f"{len(names)} × {len(crit)}", "suppliers × criteria")]
-    html.append('<div class="tiles">' + "".join(
-        f'<div class="card tile"><small>{a}</small><b>{b}</b><span>{c}</span></div>' for a, b, c in tiles) + "</div>")
+        check = ("#12b886" if cr <= 0.1 else "#ef4444", "🛡️", "Consistency ratio", f"{cr:.3f}",
+                 "consistent and acceptable" if cr <= 0.1 else "above 0.10, revise the judgments")
+    if len(methods) == 2:
+        both = ("#f97316", "⚖️", "AHP and TOPSIS", "Agree" if agree else "Differ",
+                "both pick the same winner" if agree else " vs ".join(winners.values()))
+    else:
+        both = ("#f97316", "⚖️", "Technique used", lead, "one technique selected")
+    _kpis([("#7c5cf6", "🚚", "Alternatives", len(names), "suppliers compared"),
+           ("#3b82f6", "📋", "Criteria", len(crit), "evaluation criteria"), check, both])
 
-    # ---- leaderboard
-    head = "".join(f"<th>{m} score</th><th>{m} rank</th>" for m in methods)
-    rows = []
+    # ---- weights, ranking, recommendation
+    left, middle, right = st.columns([1.25, 1.05, .8])
+    with left.container(key="card_weights", height="stretch"):
+        st.html('<div class="x"><h4>Criteria weights</h4><span class="sub">Importance of each criterion. '
+                'Point at a slice for details.</span></div>')
+        main = int(np.argmax(w))
+        fig = go.Figure(go.Pie(labels=crit, values=w, hole=.68, sort=False, textinfo="none",
+                               marker=dict(colors=ui.COLORS), hovertemplate="%{label}: %{percent}<extra></extra>",
+                               pull=[.05 if j == main else 0 for j in range(len(crit))]))
+        fig.add_annotation(text=f"<b>{w[main]:.0%}</b><br>{escape(crit[main])}", showarrow=False,
+                           font=dict(size=15), x=.5, y=.5)
+        fig.update_layout(legend=dict(orientation="h", y=-.05, x=.5, xanchor="center"))
+        _show(fig, "donut", 270)
+        st.button("View AHP details →", on_click=_go_to, args=(results_tab,), key="to_weights")
+    with middle.container(key="card_ranking", height="stretch"):
+        medals = {1: "#facc15", 2: "#93c5fd", 3: "#fdba74"}
+        color = ui.AHP if lead == "AHP" else ui.TOPSIS
+        rows = "".join(
+            f'<div class="row" style="animation-delay:{k * .08:.2f}s"><span class="medal" style="background:{medals.get(int(rank[i]), "#ddd6fe")}">'
+            f'{rank[i]}</span><div class="nm">{safe[i]}<div class="bar" style="width:{100 * scores[i] / scores.max() if scores.max() > 0 else 0:.0f}%;'
+            f'background:{color}"></div></div><span class="score">{scores[i]:.3f}</span></div>'
+            for k, i in enumerate(order))
+        st.html(f'<div class="x"><h4>🏆 Final ranking</h4><span class="sub">Ordered by the {lead} score</span>'
+                f'<div>{rows}</div></div>')
+        st.button("View full analysis →", on_click=_go_to, args=(results_tab,), key="to_ranking")
+    right.html(f'<div class="x gold"><div class="cup">🏆</div><span class="ribbon">Recommended supplier</span>'
+               f'<div class="name">{winners[lead]}</div><span class="pill">⭐ {lead} score <b>{scores[best]:.3f}</b></span>'
+               f'<span class="sub">Runner-up: {safe[second]}</span></div>')
+
+    # ---- comparison chart and insights
+    left, right = st.columns([1.5, 1])
+    with left.container(key="card_compare", height="stretch"):
+        st.html('<div class="x"><h4>📊 Comparison analysis</h4><span class="sub">Click a name in the legend '
+                'to hide or show it.</span></div>')
+        fig = go.Figure([go.Bar(name=f"{m} score", x=[names[i] for i in order], y=results[m]["scores"][order],
+                                marker=dict(color=ui.AHP if m == "AHP" else ui.TOPSIS, cornerradius=8),
+                                text=[f"{v:.2f}" for v in results[m]["scores"][order]], textposition="outside",
+                                cliponaxis=False) for m in methods])
+        fig.update_layout(barmode="group", legend=dict(orientation="h", y=1.12, x=1, xanchor="right"))
+        _show(fig, "compare_chart", 320)
+    with right.container(key="card_insights", height="stretch"):
+        strong, weak = _strengths(res, best)
+        first = (f"{winners[lead]} ranks first in both AHP and TOPSIS." if len(methods) == 2 and agree
+                 else f"{winners[lead]} ranks first by {lead}.")
+        top2 = np.argsort(-w, kind="stable")[:2]
+        lines = [("#7c5cf6", first),
+                 ("#f97316", f"Main criteria: {escape(crit[top2[0]])} and {escape(crit[top2[1]])} "
+                             f"({w[top2].sum():.1%} combined)."),
+                 ("#12b886", f"{safe[best]} leads {safe[second]} by {scores[best] - scores[second]:.3f} "
+                             f"{lead} points.")]
+        insight = "".join(f'<div class="insight" style="--c:{c};animation-delay:{k * .12:.2f}s"><i>✓</i>{t}</div>'
+                          for k, (c, t) in enumerate(lines))
+        chips = lambda items, cls: "".join(f'<span class="chip {cls}">{x}</span>' for x in items) or \
+            '<span class="sub">None</span>'
+        st.html(f'<div class="x"><h4>💡 Key insights</h4>{insight}'
+                f'<span class="sub">{safe[best]} is the best on:</span><div>{chips(strong, "good")}</div>'
+                f'<span class="sub">and the weakest on:</span><div>{chips(weak, "bad")}</div></div>')
+
+    # ---- performance table
+    data, benefit = res["data"], res["benefit"]
+    head = "".join(
+        f'<th>{escape(c)} <span class="sub">({escape(res["units"][j])})</span><br>'
+        + (f'<span class="hint chip good">↑ Higher is better</span>' if benefit[j]
+           else f'<span class="hint chip bad">↓ Lower is better</span>') + "</th>"
+        for j, c in enumerate(crit))
+    target = [data[:, j].max() if benefit[j] else data[:, j].min() for j in range(len(crit))]
+    rows = ""
     for i in order:
-        cells = ""
-        for m in methods:
-            s = results[m]["scores"]
-            width = 100 * s[i] / s.max() if s.max() > 0 else 0
-            cells += (f'<td><div class="barcell"><div class="track"><div class="fill" style="width:{width:.1f}%"></div></div>'
-                      f'<span class="val">{s[i]:.3f}</span></div></td><td>{results[m]["rank"][i]}</td>')
-        win = ' class="win"' if results[lead]["rank"][i] == 1 else ""
-        rows.append(f'<tr{win}><td><span class="rank">{results[lead]["rank"][i]}</span></td><td>{names[i]}</td>{cells}</tr>')
-    html.append(f'<div class="card"><h4>Supplier ranking</h4><div class="scroll"><table><tr><th>#</th><th>Supplier</th>{head}</tr>'
-                + "".join(rows) + "</table></div></div>")
-
-    # ---- weights and strengths
-    bars = "".join(
-        f'<div class="wrow"><span>{crit[j]}</span><div class="track"><div class="fill" style="width:{100 * w[j] / w.max():.1f}%">'
-        f'</div></div><span class="val">{w[j]:.3f}</span></div>' for j in np.argsort(-w, kind="stable"))
-    chips = lambda items, cls, empty: "".join(f'<span class="chip {cls}">{x}</span>' for x in items) or f"<p>{empty}</p>"
-    html.append(f'<div class="two"><div class="card"><h4>Criteria weights (total = {w.sum():.3f})</h4>{bars}</div>'
-                f'<div class="card"><h4>{names[best]}: strongest points</h4>{chips(strong, "good", "Not the best on any single criterion.")}'
-                f'<h4 style="margin-top:14px">Weakest points</h4>{chips(weak, "bad", "Not the worst on any criterion.")}</div></div>')
-
-    # ---- heatmap
-    relative = np.where(benefit, data / data.max(axis=0), data.min(axis=0) / data)
-    low = relative.min(axis=0)
-    span = np.where(1 - low > 0, 1 - low, 1)
-    scaled = np.where(1 - low > 0, (relative - low) / span, 1)
-    head = "".join(f"<th>{c} {'↑' if benefit[j] else '↓'}<br>{units[j]}</th>" for j, c in enumerate(crit))
-    rows = []
-    for i in order:
-        cells = ""
-        for j in range(len(crit)):
-            bg, fg = _shade(scaled[i, j])
-            cells += f'<td style="background:{bg};color:{fg}">{data[i, j]:g}</td>'
-        rows.append(f'<tr><td class="name">{names[i]}</td>{cells}</tr>')
-    html.append('<div class="card"><h4>Performance by criterion (darker = better)</h4><div class="scroll">'
-                f'<table class="heat"><tr><th>Supplier</th>{head}</tr>' + "".join(rows) + "</table></div></div></div>")
-    return "".join(html)
-
-
-def render(res):
-    st.html(build_html(res))
+        cells = "".join(f'<td><span class="best">{v:g} ✓</span></td>' if v == target[j] else f"<td>{v:g}</td>"
+                        for j, v in enumerate(data[i]))
+        tag = '<span class="tag">🏆 #1</span>' if rank[i] == 1 else ""
+        win = ' class="win"' if rank[i] == 1 else ""
+        rows += f"<tr{win}><td>{safe[i]}{tag}</td>{cells}</tr>"
+    with st.container(key="card_table"):
+        st.html(f'<div class="x"><h4>Supplier performance data</h4><div class="scroll"><table><tr><th>Supplier</th>{head}</tr>'
+                f'{rows}</table></div><span class="sub">✓ best value in the column · gold edge = current leader</span></div>')
