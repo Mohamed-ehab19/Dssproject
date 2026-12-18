@@ -221,6 +221,9 @@ with tab_b:
                             upper[(a, b)] = saaty_select(f"{names[a]}  vs  {names[b]}", 1, f"m{n}_{ids[j]}_{a}_{b}")
                         k += 1
             manual[j] = core.pairwise_matrix(n, upper)
+            manual_cr = core.ahp_priorities(manual[j])["cr"]
+            if manual_cr > 0.1:
+                st.error(f"Consistency Ratio of your {c} judgments = {manual_cr:.4f} > 0.10. Please revise them.")
 
 # ---------------- C ----------------
 with tab_c:
@@ -253,7 +256,16 @@ with tab_c:
 
     signature = repr((company, problem, names, CRIT, UNITS, BENEFIT, data.tolist(), crit_matrix.tolist(),
                       {k: v.tolist() for k, v in manual.items()}, own, methods))
-    ready = names_ok and crit_ok and data_ok and weights_ok and bool(methods)
+    # AHP weights feed both techniques, so inconsistent judgments block the calculation
+    # (unless the user typed his own weights). Inconsistent manual supplier judgments always block it.
+    cr_ok = own is not None or live["cr"] <= 0.1
+    manual_ok = all(core.ahp_priorities(mx)["cr"] <= 0.1 for mx in manual.values())
+    if not cr_ok:
+        st.error(f"Cannot calculate: the criteria Consistency Ratio is {live['cr']:.4f} (> 0.10). "
+                 "Revise the pairwise comparisons in tab B, or choose \"Enter my own weights\".")
+    if not manual_ok:
+        st.error("Cannot calculate: some manual supplier judgments have a Consistency Ratio above 0.10 (see tab B).")
+    ready = names_ok and crit_ok and data_ok and weights_ok and cr_ok and manual_ok and bool(methods)
     if st.button("🧮 Calculate", type="primary", disabled=not ready):
         a = core.ahp(data, crit_matrix, BENEFIT, manual, own)
         w = a["weights"]
